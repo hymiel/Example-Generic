@@ -1,0 +1,176 @@
+════════════════════════════════════════════════════════════════
+  Java Generic 패턴 정리 — example 패키지
+════════════════════════════════════════════════════════════════
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[이 프로젝트에 있는 패턴 목록]
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+패턴                       클래스                        핵심 문법
+─────────────────────────────────────────────────────────────────
+Generic 래퍼 클래스         ApiResponse<T>                클래스 + static Generic 메서드
+Generic 래퍼 클래스 (페이징) PageResponse<T>               List<T> 필드
+Generic 결과 래퍼           Result<T>                     private 생성자 + static 팩토리
+Generic Repository 인터페이스 BaseRepository<T, ID>        타입 파라미터 두 개
+Generic Repository 구현체   InMemoryRepository<T, ID>     Function<T, ID> 주입
+Generic 함수형 인터페이스    GenericMapper<S, T>           @FunctionalInterface + default 메서드
+Generic 메서드              GenericUtils                   static <T> T 메서드
+상한 와일드카드              NumberCalculator              <? extends Number> — 읽기
+하한 와일드카드              NumberWriter                  <? super Integer>  — 쓰기
+Generic 이벤트 발행          EventPublisher<T>             인터페이스 + 구현체 교체
+Generic 이벤트 처리          EventHandler<T>               인터페이스 구현
+Generic Service 인터페이스   BaseService<T, ID>            Result<T> 반환
+Generic CRUD 구현체         GenericCrudService<T, ID>      Repository 주입
+Generic 팩토리              GenericFactory<T>              Supplier<T>와 동일 구조
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[더 알아야 할 내용]
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+──────────────────────────────────────────────────────────────
+① 타입 소거 (Type Erasure)
+──────────────────────────────────────────────────────────────
+
+Java Generic은 컴파일 타임에만 존재하고, 런타임에는 사라집니다.
+이것을 타입 소거(Type Erasure)라고 합니다.
+
+  컴파일 전:  List<String> list = new ArrayList<>();
+  런타임:     List         list = new ArrayList<>();  ← <String> 사라짐
+
+결과로 생기는 제약:
+  - 런타임에 T가 뭔지 알 수 없음
+  - new T() 불가 (팩토리 패턴으로 우회)
+  - T[] 배열 생성 불가 → List<T> 사용
+  - instanceof T 체크 불가
+
+왜 이렇게 설계했나?
+  Java 5에서 Generic이 추가될 때 기존 코드(List 사용)와의
+  하위 호환성을 유지하기 위해 소거 방식을 선택했습니다.
+
+──────────────────────────────────────────────────────────────
+② PECS 원칙 (Producer Extends, Consumer Super)
+──────────────────────────────────────────────────────────────
+
+와일드카드 선택 기준:
+
+  컬렉션에서 데이터를 꺼내서(읽어서) 쓸 때 → extends (Producer)
+    void print(List<? extends Number> list)
+    → list에서 Number로 꺼낼 수 있음
+    → list에 add 불가
+
+  컬렉션에 데이터를 넣을(쓸) 때 → super (Consumer)
+    void fill(List<? super Integer> list)
+    → list에 Integer를 add 할 수 있음
+    → list에서 꺼낼 때 Object로만 가능
+
+  둘 다 필요하면 → 구체 타입 <T>
+    void copy(List<T> src, List<T> dst)
+
+실무 예:
+  Collections.copy(List<? super T> dest, List<? extends T> src)
+  → src는 읽기 → extends
+  → dest는 쓰기 → super
+
+──────────────────────────────────────────────────────────────
+③ 한정적 타입 파라미터 (Bounded Type Parameter)
+──────────────────────────────────────────────────────────────
+
+<T extends Comparable<T>>
+  → T는 Comparable을 구현한 타입만 허용
+  → T끼리 비교 가능이 보장됨
+
+  public static <T extends Comparable<T>> T max(List<T> list) {
+      T result = list.get(0);
+      for (T item : list) {
+          if (item.compareTo(result) > 0) result = item;
+      }
+      return result;
+  }
+
+  max(List.of(3, 1, 4, 1, 5))  → 5   (Integer implements Comparable<Integer>)
+  max(List.of("banana", "apple")) → "banana"  (String implements Comparable<String>)
+
+여러 경계 동시 지정:
+  <T extends Comparable<T> & Serializable>
+  → T는 Comparable이면서 Serializable이어야 함
+  → & 로 여러 상한 경계 지정 가능 (클래스는 맨 앞에 하나만)
+
+──────────────────────────────────────────────────────────────
+④ 재귀적 타입 한정 (Recursive Type Bound)
+──────────────────────────────────────────────────────────────
+
+<T extends Comparable<T>>
+이 표현 자체가 "T는 자기 자신과 비교할 수 있다"는 재귀적 의미입니다.
+
+실무에서는 빌더 패턴의 체이닝에도 활용합니다.
+
+  public abstract class Builder<T, B extends Builder<T, B>> {
+      public B withName(String name) { ... return self(); }
+      protected abstract B self();
+      public abstract T build();
+  }
+
+──────────────────────────────────────────────────────────────
+⑤ 런타임 타입 정보가 필요할 때 — Class<T> 파라미터
+──────────────────────────────────────────────────────────────
+
+타입 소거 때문에 런타임에 T의 타입을 알 수 없습니다.
+필요하다면 Class<T>를 함께 받아야 합니다.
+
+  public <T> T deserialize(String json, Class<T> type) {
+      return objectMapper.readValue(json, type);
+  }
+
+  User user = deserialize(json, User.class);
+  //                             ^^^^^^^^^
+  //                             런타임 타입 정보를 직접 전달
+
+──────────────────────────────────────────────────────────────
+⑥ Generic과 배열은 함께 쓰기 어렵다
+──────────────────────────────────────────────────────────────
+
+  new T[]          → 컴파일 에러 (타입 소거로 런타임에 T를 모름)
+  new ArrayList<T> → OK
+
+  // 우회 방법 (비추천, unchecked warning 발생)
+  T[] arr = (T[]) new Object[10];
+
+  → 가능하면 배열 대신 List<T>를 사용하세요.
+
+──────────────────────────────────────────────────────────────
+⑦ 공변성(Covariance)과 불변성(Invariance)
+──────────────────────────────────────────────────────────────
+
+배열은 공변입니다:
+  String[] → Object[] 대입 가능
+  → 런타임에 ArrayStoreException 가능 (타입 안전하지 않음)
+
+Generic은 불변입니다:
+  List<String> → List<Object> 대입 불가 (컴파일 에러)
+  → 컴파일 타임에 잡아줌 (더 안전)
+
+  Why? List<String>에 Integer를 add하는 사고를 막기 위해서입니다.
+
+이 불변성을 유연하게 만드는 것이 와일드카드입니다:
+  List<? extends Object> = List<String>  → OK (공변처럼 사용)
+  List<? super String>   = List<Object>  → OK (반공변처럼 사용)
+
+──────────────────────────────────────────────────────────────
+⑧ 실무에서 Generic을 자주 보는 곳
+──────────────────────────────────────────────────────────────
+
+Spring:
+  JpaRepository<T, ID>       → BaseRepository<T, ID>와 동일 구조
+  ResponseEntity<T>          → ApiResponse<T>와 동일 구조
+  Page<T>                    → PageResponse<T>와 동일 구조
+  ApplicationEventPublisher  → EventPublisher<T>와 동일 구조
+
+Java 표준:
+  Optional<T>                → Result<T>와 유사
+  Comparator<T>              → 정렬 기준을 Generic으로
+  Callable<T>                → 결과를 반환하는 작업
+  Future<T>                  → 비동기 결과
+  Function<T, R>             → GenericMapper<S, T>와 동일 구조
+  Supplier<T>                → GenericFactory<T>와 동일 구조
+  Consumer<T>                → EventHandler<T>와 유사

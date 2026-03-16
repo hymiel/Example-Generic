@@ -1,4 +1,4 @@
-package com.example.examplegeneric.user.entity;
+package com.demo;
 
 import jakarta.persistence.*;
 import lombok.Builder;

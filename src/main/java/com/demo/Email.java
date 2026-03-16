@@ -1,4 +1,4 @@
-package com.example.examplegeneric.dispatch.entity;
+package com.demo;
 
 import jakarta.persistence.*;
 import lombok.Getter;
